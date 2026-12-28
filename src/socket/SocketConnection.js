@@ -26,12 +26,11 @@ export default class SocketConnection {
       this.lastAttempt = 1
 
       if (this.reconnecting) {
-        this._reauthenticate()
-        this._resubscribeSubscriptions()
+        this._restore(this.socket)
+      } else {
+        this.flushMessages()
       }
 
-      this.reconnecting = false
-      this.flushMessages()
       this._startHeartbeatTimeout()
     }
 
@@ -98,11 +97,15 @@ export default class SocketConnection {
   }
 
   flushMessages() {
-    if (this.isConnected()) {
+    if (this.isReady()) {
       for (const msg of this.messages) {
         this.send(...msg)
       }
       this.messages = []
+
+      for (const subscription of Object.values(this.subscriptions)) {
+        subscription.joined = true
+      }
     }
   }
 
@@ -110,8 +113,12 @@ export default class SocketConnection {
     return this.socket.readyState === 1
   }
 
+  isReady() {
+    return this.isConnected() && !this.reconnecting
+  }
+
   send(...args) {
-    if (this.isConnected()) {
+    if (this.isReady()) {
       this.log('<<<', ...args)
       this.socket.send(args)
     } else {
@@ -128,6 +135,7 @@ export default class SocketConnection {
   _registerSubscription(subscription) {
     const subscriptionId = this.lastId++
 
+    subscription.joined = this.isReady()
     this.subscriptions[subscriptionId] = subscription
 
     this._sendSubscription(subscription, subscriptionId)
@@ -135,10 +143,10 @@ export default class SocketConnection {
     return subscriptionId
   }
 
-  _registerAuthentication(authentication) {
-    this.authData.push(authentication)
+  _registerAuthentication(params, refresh) {
+    this.authData.push({ params, refresh })
 
-    this._sendAuthentication(authentication)
+    this._sendAuthentication(params)
   }
 
   _unregister(id) {
@@ -167,13 +175,37 @@ export default class SocketConnection {
 
   _resubscribeSubscriptions() {
     for (const [id, subscription] of Object.entries(this.subscriptions)) {
-      this._sendSubscription({ sub: subscription.sub }, id)
+      if (subscription.joined) {
+        this._sendSubscription({ sub: subscription.sub }, id)
+      }
     }
   }
 
   _reauthenticate() {
     for (const auth of this.authData) {
-      this._sendAuthentication(auth)
+      this._sendAuthentication(auth.params)
+    }
+  }
+
+  // Tokens can expire while disconnected, so refresh them before resubscribing
+  async _restore(socket) {
+    await Promise.all(this.authData.map((auth) => this._refreshAuthentication(auth)))
+
+    if (socket !== this.socket || !this.isConnected()) {
+      return
+    }
+
+    this.reconnecting = false
+    this._reauthenticate()
+    this._resubscribeSubscriptions()
+    this.flushMessages()
+  }
+
+  async _refreshAuthentication(auth) {
+    try {
+      Object.assign(auth.params, await auth.refresh?.())
+    } catch (error) {
+      this.log('Failed to refresh authentication', error)
     }
   }
 
