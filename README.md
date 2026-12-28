@@ -210,6 +210,21 @@ socket.join({ station: stationId, entity: 'plays', action: 'play', options: { ba
 })
 ```
 
+### Authentication
+
+Some channels, such as `dario:*`, require authentication. Authenticate before subscribing to them.
+Tokens can expire while a page stays open, so pass a function that returns new parameters as the third argument.
+It is called every time the socket reconnects. If it fails, the last known parameters are used.
+
+```js
+const station = socket.connect(stationId)
+
+station.authenticate('dario', { token }, async () => ({ token: await fetchNewToken() }))
+station.subscribe('dario:message').listen((message) => {
+  console.log(message)
+})
+```
+
 ## Hybrid
 
 The app interaction layer for use in webviews in the app.

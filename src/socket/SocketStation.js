@@ -10,7 +10,7 @@ export default class SocketStation {
     return new SocketSubscription(this.connection, this.station, entity)
   }
 
-  authenticate(method, authParams) {
-    this.connection._registerAuthentication({ station: this.station, method, ...authParams })
+  authenticate(method, authParams, refresh) {
+    this.connection._registerAuthentication({ station: this.station, method, ...authParams }, refresh)
   }
 }
